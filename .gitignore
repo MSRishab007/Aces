@@ -1,0 +1,42 @@
+# People's photos and face data: never commit these
+face/test/data/
+face/**/*.[jJ][pP][gG]
+face/**/*.[jJ][pP][eE][gG]
+face/**/*.[pP][nN][gG]
+face/**/*.[hH][eE][iI][cC]
+face/**/*.[hH][eE][iI][fF]
+face/**/*.[wW][eE][bB][pP]
+*.npz
+
+# Keys and passwords
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.csv
+credentials*
+
+# Downloaded models
+face/models/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# JavaScript and Expo
+node_modules/
+.expo/
+dist/
+web-build/
+
+# Computer and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+*.zip

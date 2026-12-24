@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who is this?</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.45 system-ui, sans-serif; color: #0b2a2d; background: #fff; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 20px; background: #00646b; color: #fff; }
+header b { flex: 1; }
+button, select, input { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid #8fb3b3; padding: 0 12px; background: #fff; color: inherit; }
+button { color: #0b2a2d; cursor: pointer; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 20px; align-items: start; }
+#photo { position: relative; justify-self: center; }
+#photo img { display: block; max-width: 100%; max-height: calc(100vh - 110px); }
+#photo span { position: absolute; border: 3px solid #ffbe2e; }
+#photo span.on { border-color: #fff; outline: 4px solid #d4261c; }
+#photo i { position: absolute; left: -3px; bottom: 100%; padding: 0 7px; background: #ffbe2e; color: #2b1d00; font-style: normal; font-weight: 700; }
+.face { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #c9dfde; }
+.face b { width: 26px; }
+.face select:first-of-type { flex: 1; min-width: 0; }
+label { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+label input { width: 76px; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } #photo img { max-height: 55vh; } }
+</style>
+</head>
+<body>
+<header>
+  <b id="where">Loading</b>
+  <span id="saved" role="status"></span>
+  <button id="back">Previous</button>
+  <button id="next">Next</button>
+</header>
+<main>
+  <div id="photo"></div>
+  <section>
+    <div id="faces"></div>
+    <label>Group members the app didn't box <input id="missed" type="number" min="0" value="0"></label>
+    <p>Pick the real person for each box. Correct the angle if it's wrong: <b>half</b> means turned but both eyes show, <b>side</b> means about one eye shows.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let photos = [], names = [], at = 0, saving = Promise.resolve();
+
+const pick = (options, value, label, change) => {
+  const s = document.createElement("select");
+  s.setAttribute("aria-label", label);
+  for (const o of options) s.add(new Option(o || "Who is this?", o, false, o === value));
+  s.onchange = () => { change(s.value); save(); };
+  return s;
+};
+
+function save() {
+  const { photo, faces, missed } = photos[at];
+  const body = JSON.stringify({ photo, faces, missed });
+  $("saved").textContent = "Saving";
+  saving = saving.then(async () => {
+    const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    if (!r.ok) throw 0;
+    $("saved").textContent = "Saved";
+  }).catch(() => { $("saved").textContent = "Not saved. Is the review step still running?"; });
+  title();
+}
+
+function title() {
+  const all = photos.flatMap(p => p.faces);
+  $("where").textContent = `Photo ${at + 1} of ${photos.length}. ${all.filter(f => f.name).length} of ${all.length} faces named`;
+}
+
+function show() {
+  const p = photos[at], img = new Image();
+  img.src = "/photo/" + at;
+  img.alt = p.photo;
+  $("photo").replaceChildren(img);
+  $("faces").replaceChildren();
+  if (!p.faces.length) $("faces").textContent = "No faces were found in this photo.";
+  p.faces.forEach((f, i) => {
+    const box = document.createElement("span"), number = document.createElement("i");
+    const [x, y, w, h] = f.box;
+    Object.assign(box.style, { left: x / p.width * 100 + "%", top: y / p.height * 100 + "%", width: w / p.width * 100 + "%", height: h / p.height * 100 + "%" });
+    number.textContent = i + 1;
+    box.append(number);
+    $("photo").append(box);
+    const row = document.createElement("div"), label = document.createElement("b");
+    row.className = "face";
+    label.textContent = i + 1;
+    row.append(label, pick(["", ...names], f.name, `Face ${i + 1}`, v => f.name = v), pick(["front", "half", "side"], f.angle, `Angle of face ${i + 1}`, v => f.angle = v));
+    row.onmouseenter = row.onfocusin = () => box.className = "on";
+    row.onmouseleave = row.onfocusout = () => box.className = "";
+    $("faces").append(row);
+  });
+  $("missed").value = p.missed;
+  $("back").disabled = !at;
+  $("next").disabled = at === photos.length - 1;
+  title();
+}
+
+$("missed").onchange = e => { photos[at].missed = Math.max(0, parseInt(e.target.value) || 0); e.target.value = photos[at].missed; save(); };
+$("back").onclick = () => { at--; show(); };
+$("next").onclick = () => { at++; show(); };
+fetch("/data").then(r => r.json()).then(d => {
+  ({ photos, names } = d);
+  at = Math.max(0, photos.findIndex(p => p.faces.some(f => !f.name)));
+  show();
+}).catch(() => $("where").textContent = "Could not load. Is the review step still running?");
+</script>
+</body>
+</html>

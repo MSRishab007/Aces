@@ -1,0 +1,6 @@
+opencv-python>=4.10,<5
+numpy>=1.26
+scipy>=1.11
+pillow>=10
+pillow-heif>=0.16
+pytest>=8
