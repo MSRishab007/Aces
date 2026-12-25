@@ -12,8 +12,7 @@ Early stage. We are testing side-angle face matching before building the app.
 | --- | --- | --- |
 | Face matching | `face/` | Test ready to run |
 | App for web, Android and iOS (Expo) | `app/` | Not started |
-| Server | `server/` | Not started |
-| Plan | `docs/plan.md` | First draft |
+| Backend (Python, FastAPI) | `server/` | Set up; accounts next |
 
 ## First version
 

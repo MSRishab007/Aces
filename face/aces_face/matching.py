@@ -9,7 +9,7 @@ SURE, ASK, UNKNOWN = "sure", "ask", "unknown"
 
 @dataclass
 class Limits:
-    accept: float = 0.40  # at or above this, the name can be added without asking
+    accept: float = 0.45  # at or above this, the name can be added without asking
     ask: float = 0.30  # from here up to `accept`, ask "Is this Rahul?"
     gap: float = 0.06  # how far ahead of the next possible member a sure match must be
 
