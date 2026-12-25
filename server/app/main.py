@@ -2,15 +2,27 @@
 
 import logging
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.accounts.routes import router as accounts
 from app.database import Database
 
 log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Aces")
+# Every module's addresses start with /v1, so a later version can exist beside it.
+app.include_router(accounts, prefix="/v1")
+
+
+@app.exception_handler(RequestValidationError)
+def explain_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    """Says which field is wrong, but never repeats what was sent, as it may be a password."""
+    problems = [{"field": e["loc"][-1], "message": e["msg"]} for e in error.errors()]
+    return JSONResponse({"detail": "Some details are not valid", "problems": problems}, 422)
 
 
 @app.get("/health")

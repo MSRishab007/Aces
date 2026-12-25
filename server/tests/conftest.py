@@ -23,6 +23,7 @@ if not address:
 test_address = make_url(address).set(database=TEST_DATABASE)
 os.environ["DATABASE_URL"] = test_address.render_as_string(hide_password=False)
 
+from app import mail  # noqa: E402
 from app.database import engine, get_session  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -62,3 +63,11 @@ def client(db):
     app.dependency_overrides[get_session] = lambda: db
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """Collects emails as (to, subject, body) instead of sending them."""
+    letters = []
+    monkeypatch.setattr(mail, "send", lambda *letter: letters.append(letter))
+    return letters
