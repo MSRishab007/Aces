@@ -1,0 +1,9 @@
+# Exact versions, so every computer runs the same code.
+alembic==1.20.1
+fastapi[standard]==0.168.4
+psycopg[binary]==3.3.11
+pydantic-settings==2.16.4
+SQLAlchemy==2.1.10
+
+# Only for running the tests
+pytest==9.2.0
