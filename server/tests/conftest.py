@@ -1,7 +1,64 @@
 """Runs before any test."""
 
 import os
+from pathlib import Path
 
-# Tests must never touch the real database, so replace its address before the app loads.
-# Nothing listens on port 1, so any test that tries to connect fails straight away.
-os.environ["DATABASE_URL"] = "postgresql://test:secret-password@127.0.0.1:1/test"
+from alembic import command
+from alembic.config import Config
+from dotenv import dotenv_values
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import make_url
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+SERVER = Path(__file__).resolve().parent.parent
+TEST_DATABASE = "aces_test"
+
+# Tests must never touch your development data. This keeps the server and password
+# from .env but switches to the database called aces_test, before the app loads.
+address = os.environ.get("DATABASE_URL") or dotenv_values(SERVER / ".env").get("DATABASE_URL")
+if not address:
+    raise pytest.UsageError("Add DATABASE_URL to server/.env first.")
+test_address = make_url(address).set(database=TEST_DATABASE)
+os.environ["DATABASE_URL"] = test_address.render_as_string(hide_password=False)
+
+from app.database import engine, get_session  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def alembic_config():
+    return Config(SERVER / "alembic.ini")
+
+
+@pytest.fixture(scope="session")
+def database(alembic_config):
+    """Brings aces_test up to date once, before the first test that needs it."""
+    assert engine.url.database == TEST_DATABASE, "Tests may only use aces_test"
+    try:
+        command.upgrade(alembic_config, "head")
+    except OperationalError as error:
+        if f'database "{TEST_DATABASE}" does not exist' in str(error):
+            pytest.exit(f"Create a database called {TEST_DATABASE} in Neon first.", returncode=1)
+        raise
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db(database):
+    """A session for one test. Everything it saves is undone afterwards."""
+    with database.connect() as connection:
+        outer = connection.begin()
+        with Session(connection, join_transaction_mode="create_savepoint") as session:
+            yield session
+        outer.rollback()
+
+
+@pytest.fixture
+def client(db):
+    """Calls the API using the same session as the test."""
+    app.dependency_overrides[get_session] = lambda: db
+    yield TestClient(app)
+    app.dependency_overrides.clear()

@@ -4,8 +4,8 @@ from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import create_engine, make_url
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import MetaData, create_engine, make_url
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
 
@@ -19,6 +19,21 @@ engine = create_engine(
     connect_args={"connect_timeout": 15},
 )
 new_session = sessionmaker(engine)
+
+
+class Base(DeclarativeBase):
+    """Every table class is based on this, so Alembic can find them all."""
+
+    # Gives indexes and rules predictable names, so a later migration can change them.
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_N_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
 
 
 def get_session() -> Iterator[Session]:
