@@ -4,7 +4,8 @@ from fastapi import APIRouter, BackgroundTasks
 
 from app import mail
 from app.accounts import service
-from app.accounts.schemas import CodeSent, ConfirmEmail, Me, ResendCode, SignedIn, SignUp
+from app.accounts.schemas import CodeSent, ConfirmEmail, Me, ResendCode, SignedIn, SignIn, SignUp
+from app.accounts.signed_in import CurrentSession, CurrentUser
 from app.database import Database
 
 router = APIRouter(tags=["Accounts"])
@@ -32,3 +33,21 @@ def confirm_email(details: ConfirmEmail, db: Database) -> SignedIn:
     """Creates the account and signs the person in."""
     token, user = service.confirm_email(db, details)
     return SignedIn(token=token, user=Me.model_validate(user))
+
+
+@router.post("/auth/login")
+def sign_in(details: SignIn, db: Database) -> SignedIn:
+    """Signs in with an email and password."""
+    token, user = service.sign_in(db, details)
+    return SignedIn(token=token, user=Me.model_validate(user))
+
+
+@router.post("/auth/logout", status_code=204)
+def sign_out(session: CurrentSession, db: Database) -> None:
+    """Signs this device out. Other devices stay signed in."""
+    service.sign_out(db, session)
+
+
+@router.get("/me")
+def me(user: CurrentUser) -> Me:
+    return Me.model_validate(user)

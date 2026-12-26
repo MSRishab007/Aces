@@ -55,6 +55,13 @@ class CodeSent(BaseModel):
     code_id: UUID
 
 
+class SignIn(BaseModel):
+    email: Email
+    # Not checked against the rules for new passwords, only kept to a sensible length.
+    password: Annotated[str, Field(min_length=1, max_length=128)]
+    device_name: DeviceName | None = None
+
+
 class ConfirmEmail(BaseModel):
     code_id: UUID
     code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]

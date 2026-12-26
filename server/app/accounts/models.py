@@ -87,3 +87,22 @@ class EmailCode(Base):
             name="purpose_and_details",
         ),
     )
+
+
+class FailedSignIn(Base):
+    """One wrong password. Used to slow down guessing.
+
+    There is no link to `users`, because emails without an account are counted too.
+    Otherwise, a stranger could tell which emails have one.
+    """
+
+    __tablename__ = "failed_sign_ins"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(Time, server_default=func.now())
+
+    __table_args__ = (
+        Index(None, "email", "created_at"),
+        CheckConstraint("email = lower(email)", name="email_is_lowercase"),
+    )

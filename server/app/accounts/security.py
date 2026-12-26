@@ -23,6 +23,14 @@ def matches(secret: str, saved_hash: str) -> bool:
         return False
 
 
+# Checked when there is no real hash, so a missing account takes as long as a wrong password.
+_nobodys_hash = make_hash(secrets.token_urlsafe(32))
+
+
+def password_is_right(password: str, saved_hash: str | None) -> bool:
+    return matches(password, saved_hash or _nobodys_hash) and saved_hash is not None
+
+
 def is_too_common(password: str) -> bool:
     lowered = password.lower()
     return lowered in _common or len(set(lowered)) < 4
