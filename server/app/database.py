@@ -1,6 +1,7 @@
 """The connection to PostgreSQL."""
 
-from collections.abc import Iterator
+import asyncio
+from collections.abc import AsyncIterator, Iterator
 from typing import Annotated
 
 from fastapi import Depends
@@ -12,8 +13,14 @@ from app.config import settings
 # Neon gives a plain postgresql:// address. This tells SQLAlchemy to use Psycopg 3 with it.
 url = make_url(settings.database_url.get_secret_value()).set(drivername="postgresql+psycopg")
 
+# How many requests can use the database at the same moment. The others wait their turn.
+# This must stay below 40, the number of workers FastAPI has for ordinary functions.
+CONNECTIONS = 15
+
 engine = create_engine(
     url,
+    pool_size=CONNECTIONS,
+    max_overflow=0,
     # Neon closes connections when it goes to sleep, so check each one before using it.
     pool_pre_ping=True,
     connect_args={"connect_timeout": 15},
@@ -36,11 +43,28 @@ class Base(DeclarativeBase):
     )
 
 
-def get_session() -> Iterator[Session]:
+_turns = asyncio.Semaphore(CONNECTIONS)
+
+
+async def wait_for_turn() -> AsyncIterator[None]:
+    """Lets only as many requests through as there are connections.
+
+    A request keeps its connection between steps, such as checking who is signed in and
+    then doing the work. If more requests started than there are connections, they could
+    keep every worker busy waiting, and the requests holding a connection could not finish.
+    Waiting here is async, so it doesn't use up a worker.
+    """
+    async with _turns:
+        yield
+
+
+def get_session(_: Annotated[None, Depends(wait_for_turn, scope="function")]) -> Iterator[Session]:
     """Gives one request its own session, and always closes it afterwards."""
     with new_session() as session:
         yield session
 
 
 # Any address that needs the database asks for `db: Database`.
-Database = Annotated[Session, Depends(get_session)]
+# "function" means the connection is given back before the reply is sent, so a slow phone
+# or a slow email service can't hold on to it.
+Database = Annotated[Session, Depends(get_session, scope="function")]

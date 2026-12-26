@@ -60,3 +60,36 @@ class DeletedGroup(BaseModel):
     deleted_at: datetime
     # After this, the group can't be restored.
     restore_before: datetime
+
+
+class Role(StrEnum):
+    ADMIN = "admin"
+    MEMBER = "member"
+
+
+class ChangeRole(BaseModel):
+    role: Role
+
+
+class InviteLink(BaseModel):
+    """The app turns `code` into a link to share."""
+
+    id: UUID
+    code: str
+    created_by: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class InvitePreview(BaseModel):
+    group_name: str
+    member_count: int
+    # Filled in only if this person is already in the group, so the app can open it.
+    group_id: UUID | None
+
+
+class RemovedPerson(BaseModel):
+    user_id: UUID
+    name: str
+    removed_at: datetime
+    removed_by: str
