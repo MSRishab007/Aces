@@ -10,6 +10,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.accounts.models import User
@@ -40,14 +41,22 @@ def new_code() -> str:
 
 def create_invite(db: Session, access: Access) -> InviteLink:
     now = datetime.now(UTC)
-    invite = Invite(
-        group_id=access.group.id,
-        code=new_code(),
-        created_by=access.user.id,
-        created_at=now,
-        expires_at=now + INVITE_LASTS,
-    )
-    db.add(invite)
+    while True:
+        invite = Invite(
+            group_id=access.group.id,
+            code=new_code(),
+            created_by=access.user.id,
+            created_at=now,
+            expires_at=now + INVITE_LASTS,
+        )
+        try:
+            with db.begin_nested():
+                db.add(invite)
+            break
+        except IntegrityError as error:
+            # PostgreSQL never accepts the same code twice. If that ever happens, try another one.
+            if error.orig.diag.constraint_name != "uq_invites_code":
+                raise
     db.commit()
     return _invite_link(invite, access.user.name)
 

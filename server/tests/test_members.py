@@ -54,6 +54,17 @@ def test_codes_are_random_and_easy_to_read():
     assert all(len(c) == 12 and c.isalnum() and not set(c) & set("0O1lI") for c in codes)
 
 
+def test_a_repeated_code_is_replaced(rahul, aman, group, link, monkeypatch):
+    used = link.split("/")[-1]
+    codes = iter([used, used, "aNewCode2345"])
+    monkeypatch.setattr(members, "new_code", lambda: next(codes))
+    other = "/groups/" + aman.call("POST", "/groups", name="Other").json()["id"]
+    reply = aman.call("POST", other + "/invites")
+    assert reply.status_code == 201
+    assert reply.json()["code"] == "aNewCode2345"
+    assert aman.call("GET", link).json()["group_name"] == "Friends"  # the first link is untouched
+
+
 def test_preview_then_join(rahul, aman, group, link):
     preview = aman.call("GET", link).json()
     assert preview == {"group_name": "Friends", "member_count": 1, "group_id": None}
