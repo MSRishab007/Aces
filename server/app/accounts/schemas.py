@@ -1,5 +1,6 @@
 """What the app sends for accounts, and what it gets back."""
 
+from datetime import datetime
 from typing import Annotated
 import unicodedata
 from uuid import UUID
@@ -36,6 +37,7 @@ Name = Annotated[
 ]
 # The upper limit stops someone keeping the server busy with an enormous password.
 NewPassword = Annotated[str, Field(min_length=8, max_length=128), AfterValidator(_not_too_common)]
+Code = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]
 DeviceName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=100),
@@ -64,12 +66,41 @@ class SignIn(BaseModel):
 
 class ConfirmEmail(BaseModel):
     code_id: UUID
-    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]
+    code: Code
     device_name: DeviceName | None = None
 
 
 class ResendCode(BaseModel):
     code_id: UUID
+
+
+class ForgotPassword(BaseModel):
+    email: Email
+
+
+class ResetPassword(BaseModel):
+    code_id: UUID
+    code: Code
+    new_password: NewPassword
+    device_name: DeviceName | None = None
+
+
+class ChangePassword(BaseModel):
+    # Left out only by people who use Google and are adding their first password.
+    current_password: Annotated[str, Field(max_length=128)] | None = None
+    new_password: NewPassword
+
+
+class ChangeProfile(BaseModel):
+    name: Name
+
+
+class Device(BaseModel):
+    id: UUID
+    device_name: str | None
+    created_at: datetime
+    last_used_at: datetime
+    this_device: bool
 
 
 class Me(BaseModel):
