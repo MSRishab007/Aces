@@ -1,6 +1,7 @@
 """Runs before any test."""
 
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from alembic import command
@@ -24,6 +25,8 @@ test_address = make_url(address).set(database=TEST_DATABASE)
 os.environ["DATABASE_URL"] = test_address.render_as_string(hide_password=False)
 
 from app import mail  # noqa: E402
+from app.accounts import security  # noqa: E402
+from app.accounts.models import SignInSession, User  # noqa: E402
 from app.database import engine, get_session  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -71,3 +74,25 @@ def outbox(monkeypatch):
     letters = []
     monkeypatch.setattr(mail, "send", lambda *letter: letters.append(letter))
     return letters
+
+
+@pytest.fixture
+def person(client, db):
+    """person("Rahul") is a signed-in user: rahul.id, rahul.name, rahul.call("GET", "/groups")"""
+
+    class Person:
+        def __init__(self, name):
+            user = User(name=name, email=f"{name.lower()}@example.com", password_hash="unused")
+            db.add(user)
+            db.flush()
+            token, token_hash = security.new_token()
+            soon = datetime.now(UTC) + timedelta(days=1)
+            db.add(SignInSession(user_id=user.id, token_hash=token_hash, expires_at=soon))
+            db.commit()
+            self.id, self.name = str(user.id), name
+            self._headers = {"Authorization": f"Bearer {token}"}
+
+        def call(self, method, address, **body):
+            return client.request(method, "/v1" + address, headers=self._headers, json=body or None)
+
+    return Person

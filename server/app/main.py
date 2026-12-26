@@ -10,12 +10,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.accounts.routes import router as accounts
 from app.database import Database
+from app.groups.routes import router as groups
 
 log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Aces")
 # Every module's addresses start with /v1, so a later version can exist beside it.
 app.include_router(accounts, prefix="/v1")
+app.include_router(groups, prefix="/v1")
 
 
 @app.exception_handler(RequestValidationError)
