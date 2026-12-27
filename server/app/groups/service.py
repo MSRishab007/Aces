@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.accounts.models import User
+from app.chat import service as chat
 from app.groups.access import Access
 from app.groups.models import ADMIN, Group, Membership
 from app.groups.schemas import DeletedGroup, GroupDetails, GroupInList, Member, Module, NewGroup
@@ -24,12 +25,15 @@ def create_group(db: Session, user: User, details: NewGroup) -> GroupDetails:
     db.flush()
     membership = Membership(group_id=group.id, user_id=user.id, role=ADMIN)
     db.add(membership)
+    db.flush()
+    chat.post_notice(db, group.id, "created", by=user.id)
+    chat.start_reading(db, group.id, user.id)
     db.commit()
     return group_details(db, Access(group, membership, user))
 
 
 def list_groups(db: Session, user: User) -> list[GroupInList]:
-    """The person's groups, most recently joined first."""
+    """The person's groups, with the latest message first."""
     people = (
         select(func.count())
         .select_from(Membership)
@@ -43,17 +47,21 @@ def list_groups(db: Session, user: User) -> list[GroupInList]:
         .join(_mine, _mine.group_id == Group.id)
         .where(_mine.user_id == user.id, _mine.left_at.is_(None), Group.deleted_at.is_(None))
         .order_by(_mine.joined_at.desc())
-    )
-    return [
+    ).all()
+    chats = chat.summaries(db, user, [row.Group.id for row in rows])
+    groups = [
         GroupInList(
             id=row.Group.id,
             name=row.Group.name,
             modules=row.Group.modules,
             my_role=row.role,
             member_count=row.people,
+            last_message=chats[row.Group.id].last_message,
+            unread=chats[row.Group.id].unread,
         )
         for row in rows
     ]
+    return sorted(groups, key=lambda g: g.last_message.id if g.last_message else 0, reverse=True)
 
 
 def group_details(db: Session, access: Access) -> GroupDetails:
@@ -78,19 +86,35 @@ def group_details(db: Session, access: Access) -> GroupDetails:
 
 
 def rename_group(db: Session, access: Access, name: str) -> GroupDetails:
-    access.group.name = name
-    db.commit()
+    if name != access.group.name:
+        access.group.name = name
+        db.flush()
+        chat.post_notice(db, access.group.id, "renamed", by=access.user.id, name=name)
+        db.commit()
     return group_details(db, access)
 
 
 def switch_module(db: Session, access: Access, module: Module, on: bool) -> GroupDetails:
     """Switching a module off only hides it. Its data is kept."""
     # Wait for other changes to this group, so switching two modules at once keeps both.
-    db.refresh(access.group, with_for_update=True)
-    others = [m for m in access.group.modules if m != module]
-    access.group.modules = _tidy([*others, module] if on else others)
+    lock(db, access.group)
+    if on != (module in access.group.modules):
+        others = [m for m in access.group.modules if m != module]
+        access.group.modules = _tidy([*others, module] if on else others)
+        db.flush()
+        event = "module_on" if on else "module_off"
+        chat.post_notice(db, access.group.id, event, by=access.user.id, module=module)
     db.commit()
     return group_details(db, access)
+
+
+def lock(db: Session, group: Group) -> None:
+    """Makes other changes to this group wait, and reads the group again.
+
+    `key_share` lets people keep sending messages meanwhile. A stricter lock could end up
+    waiting for a new message while that message waits for the lock.
+    """
+    db.refresh(group, with_for_update={"key_share": True})
 
 
 def _tidy(modules: list[str]) -> list[str]:

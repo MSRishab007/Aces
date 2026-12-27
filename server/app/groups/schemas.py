@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.accounts.schemas import Name
+from app.chat.schemas import MessageOut
 
 
 class Module(StrEnum):
@@ -36,6 +37,9 @@ class GroupInList(BaseModel):
     modules: list[str]
     my_role: str
     member_count: int
+    last_message: MessageOut | None
+    # Stops at 100, so the app can show "99+".
+    unread: int
 
 
 class Member(BaseModel):

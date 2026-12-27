@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.accounts.routes import router as accounts
+from app.chat.routes import router as chat
 from app.database import Database
 from app.groups.routes import invites, router as groups
 
@@ -19,6 +20,7 @@ app = FastAPI(title="Aces")
 app.include_router(accounts, prefix="/v1")
 app.include_router(groups, prefix="/v1")
 app.include_router(invites, prefix="/v1")
+app.include_router(chat, prefix="/v1")
 
 
 @app.exception_handler(RequestValidationError)

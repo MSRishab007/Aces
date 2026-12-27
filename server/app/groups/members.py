@@ -14,10 +14,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.accounts.models import User
+from app.chat import service as chat
 from app.groups.access import Access
 from app.groups.models import ADMIN, MEMBER, Group, Invite, Membership
 from app.groups.schemas import GroupDetails, InviteLink, InvitePreview, RemovedPerson
-from app.groups.service import group_details
+from app.groups.service import group_details, lock
 
 INVITE_LASTS = timedelta(days=7)
 MOST_PEOPLE = 50
@@ -99,7 +100,7 @@ def preview_invite(db: Session, user: User, code: str) -> InvitePreview:
 
 def join_group(db: Session, user: User, code: str) -> GroupDetails:
     group = _group_for(db, code)
-    db.refresh(group, with_for_update=True)
+    lock(db, group)
     # Look again, as the link may have been cancelled while waiting for the lock.
     _group_for(db, code)
 
@@ -121,6 +122,9 @@ def join_group(db: Session, user: User, code: str) -> GroupDetails:
             group_id=group.id, user_id=user.id, role=MEMBER, joined_at=datetime.now(UTC)
         )
         db.add(mine)
+    db.flush()
+    chat.post_notice(db, group.id, "joined", user_id=user.id)
+    chat.start_reading(db, group.id, user.id)
     db.commit()
     return group_details(db, Access(group, mine, user))
 
@@ -135,6 +139,7 @@ def leave_group(db: Session, access: Access) -> None:
             raise HTTPException(409, "You are the only person here. Delete the group instead")
         raise HTTPException(409, "Choose another admin before you leave")
     _end(access.membership)
+    chat.post_notice(db, access.group.id, "left", user_id=access.user.id)
     db.commit()
 
 
@@ -156,6 +161,7 @@ def remove_member(db: Session, access: Access, user_id: UUID) -> None:
     member = _find_member(db, access.group, user_id)
     _end(member)
     member.removed_by = access.user.id
+    chat.post_notice(db, access.group.id, "removed", by=access.user.id, user_id=user_id)
     db.commit()
 
 
@@ -190,7 +196,7 @@ def allow_back(db: Session, access: Access, user_id: UUID) -> None:
 
 def _lock(db: Session, access: Access, admin: bool = False) -> None:
     """Waits for other changes to this group, then checks that this person may still go on."""
-    db.refresh(access.group, with_for_update=True)
+    lock(db, access.group)
     db.refresh(access.membership)
     if access.group.deleted_at or access.membership.left_at:
         raise HTTPException(404, "Group not found")
