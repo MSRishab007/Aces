@@ -1,10 +1,11 @@
 """The connection to PostgreSQL."""
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Annotated
 
 from fastapi import Depends
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import MetaData, create_engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -68,3 +69,14 @@ def get_session(_: Annotated[None, Depends(wait_for_turn, scope="function")]) ->
 # "function" means the connection is given back before the reply is sent, so a slow phone
 # or a slow email service can't hold on to it.
 Database = Annotated[Session, Depends(get_session, scope="function")]
+
+
+async def use_database[T](work: Callable[..., T], *args: object) -> T:
+    """Runs work(db, *args) from async code, in another thread so nothing else has to wait."""
+
+    def run() -> T:
+        with new_session() as session:
+            return work(session, *args)
+
+    async with _turns:
+        return await run_in_threadpool(run)

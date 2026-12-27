@@ -19,6 +19,7 @@ from app.groups.access import Access
 from app.groups.models import ADMIN, MEMBER, Group, Invite, Membership
 from app.groups.schemas import GroupDetails, InviteLink, InvitePreview, RemovedPerson
 from app.groups.service import group_details, lock
+from app.live import news as live
 
 INVITE_LASTS = timedelta(days=7)
 MOST_PEOPLE = 50
@@ -125,6 +126,7 @@ def join_group(db: Session, user: User, code: str) -> GroupDetails:
     db.flush()
     chat.post_notice(db, group.id, "joined", user_id=user.id)
     chat.start_reading(db, group.id, user.id)
+    live.group_changed(db, group.id)
     db.commit()
     return group_details(db, Access(group, mine, user))
 
@@ -140,6 +142,7 @@ def leave_group(db: Session, access: Access) -> None:
         raise HTTPException(409, "Choose another admin before you leave")
     _end(access.membership)
     chat.post_notice(db, access.group.id, "left", user_id=access.user.id)
+    live.group_changed(db, access.group.id, also=access.user.id)
     db.commit()
 
 
@@ -150,6 +153,7 @@ def change_role(db: Session, access: Access, user_id: UUID, role: str) -> GroupD
     if role == MEMBER and last_admin:
         raise HTTPException(409, "A group needs at least one admin. Choose another one first")
     member.role = role
+    live.group_changed(db, access.group.id)
     db.commit()
     return group_details(db, access)
 
@@ -162,6 +166,7 @@ def remove_member(db: Session, access: Access, user_id: UUID) -> None:
     _end(member)
     member.removed_by = access.user.id
     chat.post_notice(db, access.group.id, "removed", by=access.user.id, user_id=user_id)
+    live.group_changed(db, access.group.id, also=user_id)
     db.commit()
 
 

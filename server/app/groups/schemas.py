@@ -42,6 +42,7 @@ class GroupInList(BaseModel):
     unread: int
     # How many of those mention you or reply to you.
     unread_mentions: int
+    notifications: str
 
 
 class Member(BaseModel):

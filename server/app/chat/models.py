@@ -12,6 +12,7 @@ from app.database import Base
 Time = DateTime(timezone=True)
 
 TEXT, NOTICE = "text", "notice"
+ALL, MENTIONS, NONE = "all", "mentions", "none"
 
 
 class Message(Base):
@@ -70,13 +71,21 @@ class ChatState(Base):
 
 
 class ChatMember(Base):
-    """How far each person has read in each group."""
+    """How far each person has read in each group, and when they want to be notified."""
 
     __tablename__ = "chat_members"
 
     group_id: Mapped[UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     last_read_id: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    # The newest message when they joined. They are not shown as having seen older ones.
+    joined_after_id: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    # all, mentions (which includes replies to them) or none.
+    notifications: Mapped[str] = mapped_column(String(10), server_default=ALL)
+
+    __table_args__ = (
+        CheckConstraint("notifications in ('all', 'mentions', 'none')", name="notifications"),
+    )
 
 
 class Mention(Base):

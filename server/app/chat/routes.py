@@ -8,6 +8,7 @@ from app.chat import service, tags
 from app.chat.access import InMessage
 from app.chat.schemas import (
     Changes,
+    ChooseNotifications,
     EditMessage,
     Emoji,
     MarkRead,
@@ -15,6 +16,7 @@ from app.chat.schemas import (
     MessagePage,
     NewMessage,
     Number,
+    Seen,
     TaggedMessages,
     TagOut,
 )
@@ -52,6 +54,18 @@ def send_message(details: NewMessage, access: InGroup, db: Database) -> MessageO
 @router.put("/groups/{group_id}/read", status_code=204)
 def mark_read(details: MarkRead, access: InGroup, db: Database) -> None:
     service.mark_read(db, access, details.message_id)
+
+
+@router.get("/groups/{group_id}/read")
+def list_seen(access: InGroup, db: Database) -> list[Seen]:
+    """How far each person has read. The app uses it to show who has seen a message."""
+    return service.list_seen(db, access)
+
+
+@router.put("/groups/{group_id}/notifications", status_code=204)
+def choose_notifications(details: ChooseNotifications, access: InGroup, db: Database) -> None:
+    """Only for yourself. Nobody else can see your choice."""
+    service.choose_notifications(db, access, details.notifications)
 
 
 @router.patch("/messages/{message_id}")

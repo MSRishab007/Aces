@@ -280,3 +280,42 @@ def test_a_card_can_change_and_have_tags_replies_and_reactions(rahul, aman, grou
     assert (card["sentence"], card["tags"]) == ("Rahul added 40 photos", ["Beach", "Goa"])
     assert card["reactions"][0]["emoji"] == "😍"
     assert last(aman, group)["reply_to"]["sentence"] == "Rahul added 40 photos"
+
+
+# ---------- seen and notifications ----------
+
+
+def test_who_has_seen_what(rahul, aman, group, person):
+    old = send(rahul, group, "Before Priya")
+    code = rahul.call("POST", group + "/invites").json()["code"]
+    priya = person("Priya")
+    priya.call("POST", f"/invites/{code}/join")
+    new = send(rahul, group, "After Priya")
+    for someone in (aman, priya):
+        someone.call("PUT", group + "/read", message_id=new["id"])
+
+    def seen_by(message):
+        people = rahul.call("GET", group + "/read").json()
+        return {p["user_id"] for p in people if p["after_id"] < message["id"] <= p["up_to_id"]}
+
+    assert seen_by(old) == {aman.id}  # Priya joined later
+    assert seen_by(new) == {aman.id, priya.id}
+    priya.call("POST", group + "/leave")
+    assert seen_by(new) == {aman.id}
+
+
+def test_choosing_notifications(rahul, aman, group):
+    assert in_list(aman)["notifications"] == "all"
+    message = send(rahul, group)
+    reply = aman.call("PUT", group + "/notifications", notifications="mentions")
+    assert reply.status_code == 204
+    aman.call("PUT", group + "/read", message_id=message["id"])
+    assert in_list(aman)["notifications"] == "mentions"
+    assert in_list(rahul)["notifications"] == "all"
+    assert aman.call("PUT", group + "/notifications", notifications="loud").status_code == 422
+
+
+def test_outsiders_cannot_see_who_has_read(rahul, group, person):
+    priya = person("Priya")
+    assert priya.call("GET", group + "/read").status_code == 404
+    assert priya.call("PUT", group + "/notifications", notifications="none").status_code == 404

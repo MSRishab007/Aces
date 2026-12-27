@@ -12,6 +12,7 @@ from app.chat import service as chat
 from app.groups.access import Access
 from app.groups.models import ADMIN, Group, Membership
 from app.groups.schemas import DeletedGroup, GroupDetails, GroupInList, Member, Module, NewGroup
+from app.live import news as live
 
 CAN_RESTORE_FOR = timedelta(days=30)
 
@@ -28,6 +29,7 @@ def create_group(db: Session, user: User, details: NewGroup) -> GroupDetails:
     db.flush()
     chat.post_notice(db, group.id, "created", by=user.id)
     chat.start_reading(db, group.id, user.id)
+    live.group_changed(db, group.id)
     db.commit()
     return group_details(db, Access(group, membership, user))
 
@@ -59,6 +61,7 @@ def list_groups(db: Session, user: User) -> list[GroupInList]:
             last_message=chats[row.Group.id].last_message,
             unread=chats[row.Group.id].unread,
             unread_mentions=chats[row.Group.id].unread_mentions,
+            notifications=chats[row.Group.id].notifications,
         )
         for row in rows
     ]
@@ -91,6 +94,7 @@ def rename_group(db: Session, access: Access, name: str) -> GroupDetails:
         access.group.name = name
         db.flush()
         chat.post_notice(db, access.group.id, "renamed", by=access.user.id, name=name)
+        live.group_changed(db, access.group.id)
         db.commit()
     return group_details(db, access)
 
@@ -105,6 +109,7 @@ def switch_module(db: Session, access: Access, module: Module, on: bool) -> Grou
         db.flush()
         event = "module_on" if on else "module_off"
         chat.post_notice(db, access.group.id, event, by=access.user.id, module=module)
+        live.group_changed(db, access.group.id)
     db.commit()
     return group_details(db, access)
 
@@ -125,6 +130,7 @@ def _tidy(modules: list[str]) -> list[str]:
 
 def delete_group(db: Session, access: Access) -> None:
     access.group.deleted_at = datetime.now(UTC)
+    live.group_changed(db, access.group.id)
     db.commit()
 
 
@@ -144,6 +150,7 @@ def restore_group(db: Session, user: User, group_id: UUID) -> GroupDetails:
     if not group:
         raise HTTPException(404, "Group not found")
     group.deleted_at = None
+    live.group_changed(db, group.id)
     db.commit()
     membership = db.get_one(Membership, (group.id, user.id))
     return group_details(db, Access(group, membership, user))

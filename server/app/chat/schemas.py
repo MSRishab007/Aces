@@ -1,6 +1,7 @@
 """What the app sends for chat, and what it gets back."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated
 import unicodedata
 from uuid import UUID
@@ -48,6 +49,26 @@ class MarkRead(BaseModel):
     """The newest message the person has seen."""
 
     message_id: Number
+
+
+class Seen(BaseModel):
+    """Which messages someone has seen: those after `after_id`, up to `up_to_id`."""
+
+    user_id: UUID
+    after_id: int
+    up_to_id: int
+
+
+class Notifications(StrEnum):
+    """When a person wants to be notified. Replies to them count as mentions."""
+
+    ALL = "all"
+    MENTIONS = "mentions"
+    NONE = "none"
+
+
+class ChooseNotifications(BaseModel):
+    notifications: Notifications
 
 
 class Person(BaseModel):
@@ -122,6 +143,7 @@ class ChatSummary(BaseModel):
     unread: int = 0
     # How many of those mention you or reply to you.
     unread_mentions: int = 0
+    notifications: str = Notifications.ALL
 
 
 class TagOut(BaseModel):

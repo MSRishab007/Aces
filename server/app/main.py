@@ -1,5 +1,8 @@
 """Starts the Aces backend."""
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 import logging
 
 from fastapi import FastAPI, HTTPException, Request
@@ -12,15 +15,31 @@ from app.accounts.routes import router as accounts
 from app.chat.routes import router as chat
 from app.database import Database
 from app.groups.routes import invites, router as groups
+from app.live.hub import run_hub
+from app.live.routes import router as live
 
 log = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="Aces")
+
+@asynccontextmanager
+async def while_running(app: FastAPI) -> AsyncIterator[None]:
+    """Starts live chat with the server, and stops it at the end."""
+    ready = asyncio.get_running_loop().create_future()
+    running = asyncio.create_task(run_hub(ready))
+    app.state.hub = await ready
+    yield
+    running.cancel()
+    with suppress(asyncio.CancelledError):
+        await running
+
+
+app = FastAPI(title="Aces", lifespan=while_running)
 # Every module's addresses start with /v1, so a later version can exist beside it.
 app.include_router(accounts, prefix="/v1")
 app.include_router(groups, prefix="/v1")
 app.include_router(invites, prefix="/v1")
 app.include_router(chat, prefix="/v1")
+app.include_router(live, prefix="/v1")
 
 
 @app.exception_handler(RequestValidationError)

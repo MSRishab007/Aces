@@ -29,6 +29,8 @@ from app.chat.schemas import (
     MessageOut,
     MessagePage,
     NewMessage,
+    Notifications,
+    Seen,
     TaggedMessages,
 )
 from app.chat.show import show
@@ -36,6 +38,7 @@ from app.chat.tags import find_tag, save_tags
 from app.chat.words import mentions_in, tags_in
 from app.groups.access import Access
 from app.groups.models import ADMIN, Group, Membership
+from app.live import news as live
 
 CAN_EDIT_FOR = timedelta(minutes=15)
 CHANGES_AT_ONCE = 200
@@ -105,8 +108,10 @@ def post_notice(db: Session, group_id: UUID, event: str, **details: object) -> M
 
 def start_reading(db: Session, group_id: UUID, user_id: UUID) -> None:
     """Called when someone joins, so that older messages don't all count as unread."""
-    newest = select(func.coalesce(func.max(Message.id), 0)).where(Message.group_id == group_id)
-    _read_up_to(db, group_id, user_id, db.scalar(newest))
+    newest = db.scalar(
+        select(func.coalesce(func.max(Message.id), 0)).where(Message.group_id == group_id)
+    )
+    _update_member(db, group_id, user_id, last_read_id=newest, joined_after_id=newest)
 
 
 def summaries(db: Session, user: User, group_ids: list[UUID]) -> dict[UUID, ChatSummary]:
@@ -149,15 +154,22 @@ def summaries(db: Session, user: User, group_ids: list[UUID]) -> dict[UUID, Chat
     for_me = select(func.count()).select_from(mentions).correlate(Group).scalar_subquery()
 
     rows = db.execute(
-        select(Group.id, last_id, count, for_me).where(Group.id.in_(group_ids))
+        select(Group.id, last_id, count, for_me, ChatMember.notifications)
+        .outerjoin(
+            ChatMember, (ChatMember.group_id == Group.id) & (ChatMember.user_id == user.id)
+        )
+        .where(Group.id.in_(group_ids))
     ).all()
     last = db.scalars(select(Message).where(Message.id.in_([row[1] for row in rows]))).all()
     shown = {message.id: message for message in show(db, last)}
     return {
         group_id: ChatSummary(
-            last_message=shown.get(message_id), unread=unread, unread_mentions=mine
+            last_message=shown.get(message_id),
+            unread=unread,
+            unread_mentions=mine,
+            notifications=notifications or Notifications.ALL,
         )
-        for group_id, message_id, unread, mine in rows
+        for group_id, message_id, unread, mine, notifications in rows
     }
 
 
@@ -291,9 +303,13 @@ def load_messages(db: Session, access: Access, before: int | None, limit: int) -
 
 def load_changes(db: Session, access: Access, since: int) -> Changes:
     """Everything that is new or different since the app last looked."""
+    return changes_since(db, access.group.id, since)
+
+
+def changes_since(db: Session, group_id: UUID, since: int) -> Changes:
     found = db.scalars(
         select(Message)
-        .where(Message.group_id == access.group.id, Message.change_number > since)
+        .where(Message.group_id == group_id, Message.change_number > since)
         .order_by(Message.change_number)
         .limit(CHANGES_AT_ONCE + 1)
     ).all()
@@ -320,7 +336,26 @@ def mark_read(db: Session, access: Access, message_id: int) -> None:
     message = db.get(Message, message_id)
     if not message or message.group_id != access.group.id:
         raise HTTPException(404, "Message not found")
-    _read_up_to(db, access.group.id, access.user.id, message_id)
+    _update_member(db, access.group.id, access.user.id, last_read_id=message_id)
+    live.has_read(db, access.group.id, access.user.id, message_id)
+    db.commit()
+
+
+def list_seen(db: Session, access: Access) -> list[Seen]:
+    rows = db.execute(
+        select(Membership.user_id, ChatMember.joined_after_id, ChatMember.last_read_id)
+        .outerjoin(
+            ChatMember,
+            (ChatMember.group_id == Membership.group_id)
+            & (ChatMember.user_id == Membership.user_id),
+        )
+        .where(Membership.group_id == access.group.id, Membership.left_at.is_(None))
+    )
+    return [Seen(user_id=who, after_id=start or 0, up_to_id=end or 0) for who, start, end in rows]
+
+
+def choose_notifications(db: Session, access: Access, choice: Notifications) -> None:
+    _update_member(db, access.group.id, access.user.id, notifications=choice)
     db.commit()
 
 
@@ -334,11 +369,13 @@ def _next_change(db: Session, group_id: UUID) -> int:
     in order, and a phone that has seen 41 can't later miss a slow 40.
     """
     add = insert(ChatState).values(group_id=group_id, last_change=1)
-    return db.scalar(
+    number = db.scalar(
         add.on_conflict_do_update(
             index_elements=[ChatState.group_id], set_={"last_change": ChatState.last_change + 1}
         ).returning(ChatState.last_change)
     )
+    live.chat_changed(db, group_id, number)
+    return number
 
 
 def _last_change(db: Session, group_id: UUID) -> int:
@@ -352,13 +389,16 @@ def _start_change(db: Session, message: Message) -> None:
     message.change_number = number
 
 
-def _read_up_to(db: Session, group_id: UUID, user_id: UUID, message_id: int) -> None:
-    add = insert(ChatMember).values(group_id=group_id, user_id=user_id, last_read_id=message_id)
-    # Only ever moves forward, even if requests from two devices arrive in the wrong order.
+def _update_member(db: Session, group_id: UUID, user_id: UUID, **values: int | str) -> None:
+    """Saves something about one person in one chat, whether or not they have a row yet."""
+    change = dict(values)
+    if "last_read_id" in change:
+        # Only ever moves forward, even if requests from two devices arrive in the wrong order.
+        change["last_read_id"] = func.greatest(ChatMember.last_read_id, change["last_read_id"])
+    add = insert(ChatMember).values(group_id=group_id, user_id=user_id, **values)
     db.execute(
         add.on_conflict_do_update(
-            index_elements=[ChatMember.group_id, ChatMember.user_id],
-            set_={"last_read_id": func.greatest(ChatMember.last_read_id, message_id)},
+            index_elements=[ChatMember.group_id, ChatMember.user_id], set_=change
         )
     )
 
