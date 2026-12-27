@@ -4,21 +4,26 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.chat import service
+from app.chat import service, tags
 from app.chat.access import InMessage
 from app.chat.schemas import (
     Changes,
     EditMessage,
+    Emoji,
     MarkRead,
     MessageOut,
     MessagePage,
     NewMessage,
     Number,
+    TaggedMessages,
+    TagOut,
 )
 from app.database import Database
 from app.groups.access import InGroup
 
 router = APIRouter(tags=["Chat"])
+
+Limit = Annotated[int, Query(ge=1, le=100)]
 
 
 @router.get("/groups/{group_id}/messages")
@@ -26,7 +31,7 @@ def load_messages(
     access: InGroup,
     db: Database,
     before: Number | None = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    limit: Limit = 50,
 ) -> MessagePage:
     """The newest messages. To scroll up, send the oldest message's ID as `before`."""
     return service.load_messages(db, access, before, limit)
@@ -59,3 +64,28 @@ def edit_message(details: EditMessage, found: InMessage, db: Database) -> Messag
 def delete_message(found: InMessage, db: Database) -> None:
     """You can delete your own messages, and admins can delete anyone's."""
     service.delete_message(db, found)
+
+
+@router.put("/messages/{message_id}/reactions/{emoji}")
+def react(emoji: Emoji, found: InMessage, db: Database) -> MessageOut:
+    """You can add several different emoji to one message."""
+    return service.react(db, found, emoji)
+
+
+@router.delete("/messages/{message_id}/reactions/{emoji}")
+def remove_reaction(emoji: Emoji, found: InMessage, db: Database) -> MessageOut:
+    return service.remove_reaction(db, found, emoji)
+
+
+@router.get("/groups/{group_id}/tags")
+def list_tags(access: InGroup, db: Database) -> list[TagOut]:
+    """The most recently used tags come first."""
+    return tags.list_tags(db, access)
+
+
+@router.get("/groups/{group_id}/tags/{name}")
+def load_tagged(
+    name: str, access: InGroup, db: Database, before: Number | None = None, limit: Limit = 50
+) -> TaggedMessages:
+    """Everything with this tag. Send the name without the #."""
+    return service.load_tagged(db, access, name, before, limit)

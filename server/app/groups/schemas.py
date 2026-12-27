@@ -40,6 +40,8 @@ class GroupInList(BaseModel):
     last_message: MessageOut | None
     # Stops at 100, so the app can show "99+".
     unread: int
+    # How many of those mention you or reply to you.
+    unread_mentions: int
 
 
 class Member(BaseModel):

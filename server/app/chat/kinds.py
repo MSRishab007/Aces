@@ -12,6 +12,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from app.chat.models import NOTICE, TEXT, Message
+from app.chat.words import without_ids
 
 # Gives a person's name from their ID.
 NameOf = Callable[[UUID | str], str]
@@ -52,5 +53,5 @@ def _notice(message: Message, name: NameOf) -> str:
     return event(message.data, name) if event else "The group was updated"
 
 
-add_kind(TEXT, lambda message, name: message.text)
+add_kind(TEXT, lambda message, name: without_ids(message.text, name))
 add_kind(NOTICE, _notice)

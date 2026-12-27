@@ -8,27 +8,9 @@ from app.chat import kinds, service
 from app.chat.models import Message
 
 
-@pytest.fixture
-def rahul(person):
-    return person("Rahul")
-
-
-@pytest.fixture
-def aman(person):
-    return person("Aman")
-
-
-@pytest.fixture
-def group(rahul, aman):
-    """Rahul's group, with Aman in it."""
-    group = "/groups/" + rahul.call("POST", "/groups", name="Friends").json()["id"]
-    code = rahul.call("POST", group + "/invites").json()["code"]
-    aman.call("POST", f"/invites/{code}/join")
-    return group
-
-
-def send(someone, group, text="Hello", client_id=None):
-    reply = someone.call("POST", group + "/messages", text=text, client_id=str(client_id or uuid4()))
+def send(someone, group, text="Hello", client_id=None, **more):
+    client_id = str(client_id or uuid4())
+    reply = someone.call("POST", group + "/messages", text=text, client_id=client_id, **more)
     assert reply.status_code == 201, reply.text
     return reply.json()
 

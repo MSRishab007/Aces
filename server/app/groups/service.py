@@ -58,6 +58,7 @@ def list_groups(db: Session, user: User) -> list[GroupInList]:
             member_count=row.people,
             last_message=chats[row.Group.id].last_message,
             unread=chats[row.Group.id].unread,
+            unread_mentions=chats[row.Group.id].unread_mentions,
         )
         for row in rows
     ]

@@ -96,3 +96,22 @@ def person(client, db):
             return client.request(method, "/v1" + address, headers=self._headers, json=body or None)
 
     return Person
+
+
+@pytest.fixture
+def rahul(person):
+    return person("Rahul")
+
+
+@pytest.fixture
+def aman(person):
+    return person("Aman")
+
+
+@pytest.fixture
+def group(rahul, aman):
+    """Rahul's group, with Aman in it."""
+    group = "/groups/" + rahul.call("POST", "/groups", name="Friends").json()["id"]
+    code = rahul.call("POST", group + "/invites").json()["code"]
+    aman.call("POST", f"/invites/{code}/join")
+    return group
