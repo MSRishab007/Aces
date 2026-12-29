@@ -16,9 +16,11 @@ from sqlalchemy.orm import Session
 SERVER = Path(__file__).resolve().parent.parent
 TEST_DATABASE = "aces_test"
 
-# Tests must never touch your development data. This keeps the server and password
-# from .env but switches to the database called aces_test, before the app loads.
-address = os.environ.get("DATABASE_URL") or dotenv_values(SERVER / ".env").get("DATABASE_URL")
+# Tests must never touch your development data. They use TEST_DATABASE_URL if you have one,
+# and otherwise the server and password from DATABASE_URL. Either way, this switches to the
+# database called aces_test before the app loads.
+saved = {**dotenv_values(SERVER / ".env"), **os.environ}
+address = saved.get("TEST_DATABASE_URL") or saved.get("DATABASE_URL")
 if not address:
     raise pytest.UsageError("Add DATABASE_URL to server/.env first.")
 test_address = make_url(address).set(database=TEST_DATABASE)
@@ -44,7 +46,7 @@ def database(alembic_config):
         command.upgrade(alembic_config, "head")
     except OperationalError as error:
         if f'database "{TEST_DATABASE}" does not exist' in str(error):
-            pytest.exit(f"Create a database called {TEST_DATABASE} in Neon first.", returncode=1)
+            pytest.exit(f"Create a database called {TEST_DATABASE} first.", returncode=1)
         raise
     yield engine
     engine.dispose()
