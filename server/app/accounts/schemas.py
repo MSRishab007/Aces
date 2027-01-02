@@ -16,7 +16,7 @@ def _plain_lowercase(email: str) -> str:
     return email.lower()
 
 
-def _no_control_characters(text: str) -> str:
+def no_control_characters(text: str) -> str:
     # Only true control characters are refused. Hindi names may need invisible joining marks.
     if any(unicodedata.category(letter) == "Cc" for letter in text):
         raise ValueError("Remove the special characters")
@@ -33,7 +33,7 @@ Email = Annotated[EmailStr, Field(max_length=254), AfterValidator(_plain_lowerca
 Name = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=50),
-    AfterValidator(_no_control_characters),
+    AfterValidator(no_control_characters),
 ]
 # The upper limit stops someone keeping the server busy with an enormous password.
 NewPassword = Annotated[str, Field(min_length=8, max_length=128), AfterValidator(_not_too_common)]
@@ -41,7 +41,7 @@ Code = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{
 DeviceName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=100),
-    AfterValidator(_no_control_characters),
+    AfterValidator(no_control_characters),
 ]
 
 

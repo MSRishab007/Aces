@@ -123,6 +123,16 @@ def lock(db: Session, group: Group) -> None:
     db.refresh(group, with_for_update={"key_share": True})
 
 
+def lock_for(db: Session, access: Access, admin: bool = False) -> None:
+    """Waits for other changes to this group, then checks that this person may still go on."""
+    lock(db, access.group)
+    db.refresh(access.membership)
+    if access.group.deleted_at or access.membership.left_at:
+        raise HTTPException(404, "Group not found")
+    if admin and access.membership.role != ADMIN:
+        raise HTTPException(403, "Only an admin can do this")
+
+
 def _tidy(modules: list[str]) -> list[str]:
     """No repeats, and always in the same order."""
     return [m for m in Module if m in modules]

@@ -17,6 +17,7 @@ from app.database import Database
 from app.groups.routes import invites, router as groups
 from app.live.hub import run_hub
 from app.live.routes import router as live
+from app.money.routes import router as money
 from app.nicknames.routes import router as nicknames
 
 log = logging.getLogger("uvicorn.error")
@@ -42,6 +43,7 @@ app.include_router(invites, prefix="/v1")
 app.include_router(chat, prefix="/v1")
 app.include_router(live, prefix="/v1")
 app.include_router(nicknames, prefix="/v1")
+app.include_router(money, prefix="/v1")
 
 
 @app.exception_handler(RequestValidationError)

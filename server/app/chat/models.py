@@ -89,7 +89,8 @@ class ChatMember(Base):
 
 
 class Mention(Base):
-    """Someone a message is meant for: mentioned in it, or the person it replies to.
+    """Someone a message is meant for: mentioned in it, the person it replies to, or
+    those whose balance a money card changes.
 
     @everyone adds a row for each person in the group at that moment.
     """

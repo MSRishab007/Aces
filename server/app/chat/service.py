@@ -1,6 +1,7 @@
 """The rules for chat.
 
-Other modules use `post`, `card_changed`, `post_notice`, `start_reading` and `summaries`.
+Other modules use `post`, `card_changed`, `change_card`, `post_notice`, `start_reading` and
+`summaries`.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -58,8 +59,12 @@ def post(
     linked_id: UUID | None = None,
     data: dict | None = None,
     tags: list[str] | None = None,
+    for_people: set[UUID] | None = None,
 ) -> Message:
-    """Adds a message of any kind. The caller saves it, together with its own changes."""
+    """Adds a message of any kind. The caller saves it, together with its own changes.
+
+    It counts as a mention for `for_people`, such as those whose balance changed.
+    """
     message = Message(
         group_id=group_id,
         kind=kind,
@@ -74,6 +79,8 @@ def post(
     db.flush()
     if tags:
         save_tags(db, message, tags)
+    if for_people:
+        _alert(db, message, for_people)
     return message
 
 
@@ -89,14 +96,22 @@ def card_changed(
     Give `data` or `tags` only if they changed too. The caller saves it.
     """
     cards = db.scalars(
-        select(Message).where(Message.group_id == group_id, Message.linked_id == linked_id)
+        select(Message.id).where(Message.group_id == group_id, Message.linked_id == linked_id)
     )
-    for card in cards.all():
-        card.change_number = _next_change(db, group_id)
-        if data is not None:
-            card.data = data
-        if tags is not None:
-            save_tags(db, card, tags)
+    for card_id in cards.all():
+        change_card(db, card_id, data, tags)
+
+
+def change_card(
+    db: Session, card_id: int, data: dict | None = None, tags: list[str] | None = None
+) -> None:
+    """The same for a single card, when a record has several."""
+    card = db.get(Message, card_id)
+    card.change_number = _next_change(db, card.group_id)
+    if data is not None:
+        card.data = data
+    if tags is not None:
+        save_tags(db, card, tags)
     db.flush()
 
 
@@ -409,6 +424,10 @@ def _save_mentions(db: Session, message: Message) -> None:
     if message.reply_to_id:
         people.add(db.scalar(select(Message.sender_id).where(Message.id == message.reply_to_id)))
     db.execute(delete(Mention).where(Mention.message_id == message.id))
+    _alert(db, message, people, everyone)
+
+
+def _alert(db: Session, message: Message, people: set[UUID], everyone: bool = False) -> None:
     if not people and not everyone:
         return
     # Only people who are in the group now, and never the sender.

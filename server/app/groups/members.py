@@ -18,7 +18,7 @@ from app.chat import service as chat
 from app.groups.access import Access
 from app.groups.models import ADMIN, MEMBER, Group, Invite, Membership
 from app.groups.schemas import GroupDetails, InviteLink, InvitePreview, RemovedPerson
-from app.groups.service import group_details, lock
+from app.groups.service import group_details, lock, lock_for
 from app.live import news as live
 
 INVITE_LASTS = timedelta(days=7)
@@ -135,7 +135,7 @@ def join_group(db: Session, user: User, code: str) -> GroupDetails:
 
 
 def leave_group(db: Session, access: Access) -> None:
-    _lock(db, access)
+    lock_for(db, access)
     if access.membership.role == ADMIN and _count_people(db, access.group, ADMIN) == 1:
         if _count_people(db, access.group) == 1:
             raise HTTPException(409, "You are the only person here. Delete the group instead")
@@ -147,7 +147,7 @@ def leave_group(db: Session, access: Access) -> None:
 
 
 def change_role(db: Session, access: Access, user_id: UUID, role: str) -> GroupDetails:
-    _lock(db, access, admin=True)
+    lock_for(db, access, admin=True)
     member = _find_member(db, access.group, user_id)
     last_admin = member.role == ADMIN and _count_people(db, access.group, ADMIN) == 1
     if role == MEMBER and last_admin:
@@ -161,7 +161,7 @@ def change_role(db: Session, access: Access, user_id: UUID, role: str) -> GroupD
 def remove_member(db: Session, access: Access, user_id: UUID) -> None:
     if user_id == access.user.id:
         raise HTTPException(400, "To go yourself, leave the group instead")
-    _lock(db, access, admin=True)
+    lock_for(db, access, admin=True)
     member = _find_member(db, access.group, user_id)
     _end(member)
     member.removed_by = access.user.id
@@ -188,7 +188,7 @@ def list_removed(db: Session, access: Access) -> list[RemovedPerson]:
 
 def allow_back(db: Session, access: Access, user_id: UUID) -> None:
     """Lets a removed person use an invite link again. It doesn't add them to the group."""
-    _lock(db, access, admin=True)
+    lock_for(db, access, admin=True)
     member = db.get(Membership, (access.group.id, user_id), populate_existing=True)
     if not member or not member.removed_by:
         raise HTTPException(404, "Person not found")
@@ -197,16 +197,6 @@ def allow_back(db: Session, access: Access, user_id: UUID) -> None:
 
 
 # ---------- helpers ----------
-
-
-def _lock(db: Session, access: Access, admin: bool = False) -> None:
-    """Waits for other changes to this group, then checks that this person may still go on."""
-    lock(db, access.group)
-    db.refresh(access.membership)
-    if access.group.deleted_at or access.membership.left_at:
-        raise HTTPException(404, "Group not found")
-    if admin and access.membership.role != ADMIN:
-        raise HTTPException(403, "Only an admin can do this")
 
 
 def _find_member(db: Session, group: Group, user_id: UUID) -> Membership:
